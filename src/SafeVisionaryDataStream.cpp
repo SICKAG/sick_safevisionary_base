@@ -233,6 +233,14 @@ bool SafeVisionaryDataStream::parseUdpHeader(std::vector<std::uint8_t>& buffer,
 {
   udpProtocolData = {0u, 0u, 0u, false};
 
+  constexpr size_t UDP_TRAILER_SIZE = sizeof(uint32_t);
+  if (buffer.size() < sizeof(UdpDataHeader) + UDP_TRAILER_SIZE)
+  {
+    std::printf("Received UDP packet is too short for the protocol header and trailer.\n");
+    m_lastDataStreamError = DataStreamError::INVALID_LENGTH_UDP_HEADER;
+    return false;
+  }
+
   // read UPD data header
   UdpDataHeader* pUdpHeader = reinterpret_cast<UdpDataHeader*>(buffer.data());
 
@@ -272,14 +280,12 @@ bool SafeVisionaryDataStream::parseUdpHeader(std::vector<std::uint8_t>& buffer,
   // check length of received packet
   const uint16_t fragmentLength = readUnalignBigEndian<uint16_t>(&pUdpHeader->dataLength);
   // received length =length of received datagram - size of UDP header - size of CRC value
-  const uint16_t receivedLength = static_cast<uint16_t>(buffer.size()) -
-                                  static_cast<uint16_t>(sizeof(UdpDataHeader)) -
-                                  static_cast<uint16_t>(sizeof(uint32_t));
+  const size_t receivedLength = buffer.size() - sizeof(UdpDataHeader) - UDP_TRAILER_SIZE;
   if (fragmentLength != receivedLength)
   {
     // packet truncated, invalid
-    std::printf("Received unexpected packet length. Expected length: %d, Received length: %d\n.",
-                fragmentLength,
+    std::printf("Received unexpected packet length. Expected length: %u, Received length: %zu\n.",
+                static_cast<unsigned>(fragmentLength),
                 receivedLength);
     m_lastDataStreamError = DataStreamError::INVALID_LENGTH_UDP_HEADER;
     return false;
@@ -455,6 +461,13 @@ bool SafeVisionaryDataStream::parseBlobHeaderTcp()
 
 bool SafeVisionaryDataStream::parseBlobHeaderUdp()
 {
+  if (m_blobDataBuffer.size() < sizeof(BlobDataHeader))
+  {
+    std::printf("Received Blob is too short for its header.\n");
+    m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+    return false;
+  }
+
   bool blobHeaderValid{true};
 
   // we have the first fragment -> check Blob protocol header
@@ -498,6 +511,15 @@ bool SafeVisionaryDataStream::parseBlobHeaderUdp()
     blobHeaderValid       = false;
   }
 
+  const uint32_t blobLength = readUnalignBigEndian<uint32_t>(&pBlobHeader->blobLength);
+  const size_t completeBlobSize = static_cast<size_t>(blobLength) + 2u * sizeof(uint32_t);
+  if (completeBlobSize != m_blobDataBuffer.size())
+  {
+    std::printf("Received Blob length does not match its header.\n");
+    m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+    blobHeaderValid       = false;
+  }
+
   if (blobHeaderValid)
   {
     // get number of Blob data segments
@@ -507,7 +529,15 @@ bool SafeVisionaryDataStream::parseBlobHeaderUdp()
     m_offsetSegment.clear();
     m_changeCounter.clear();
 
-    uint32_t blobDataPos = sizeof(BlobDataHeader);
+    const size_t segmentTableSize = static_cast<size_t>(m_numSegments) * 2u * sizeof(uint32_t);
+    if (m_numSegments == 0u || sizeof(BlobDataHeader) + segmentTableSize > m_blobDataBuffer.size())
+    {
+      std::printf("Received invalid Blob segment table size.\n");
+      m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+      return false;
+    }
+
+    size_t blobDataPos = sizeof(BlobDataHeader);
     for (uint32_t segmentCounter = 0u; segmentCounter < m_numSegments; segmentCounter++)
     {
       // get offset of each Blob data segment within the complete Blob data
@@ -519,10 +549,32 @@ bool SafeVisionaryDataStream::parseBlobHeaderUdp()
       blobDataPos += sizeof(uint32_t);
     }
 
-    // add additional offset to be able to calculate the length of the last data segment by
-    // calculating the difference of the last two offsets
-    //@todo Why -3 Bytes? Is BlobLenght correct?
-    m_offsetSegment.push_back(readUnalignBigEndian<uint32_t>(&pBlobHeader->blobLength) - 3u);
+    // Segment offsets are relative to byte 11 of the Blob. blobLength excludes the initial
+    // start marker and length fields (8 bytes), hence the final relative offset is
+    // (blobLength + 8) - 11.
+    constexpr size_t SEGMENT_OFFSET_BASE = sizeof(BlobDataHeader) - 2u * sizeof(uint16_t);
+    const uint32_t finalOffset = static_cast<uint32_t>(m_blobDataBuffer.size() - SEGMENT_OFFSET_BASE);
+    m_offsetSegment.push_back(finalOffset);
+
+    const uint32_t minimumFirstOffset = static_cast<uint32_t>(
+      sizeof(BlobDataHeader) + segmentTableSize - SEGMENT_OFFSET_BASE);
+    if (m_offsetSegment.front() < minimumFirstOffset)
+    {
+      std::printf("First Blob segment overlaps the segment table.\n");
+      m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+      return false;
+    }
+
+    for (size_t segmentCounter = 0u; segmentCounter < m_numSegments; ++segmentCounter)
+    {
+      if (m_offsetSegment[segmentCounter] > m_offsetSegment[segmentCounter + 1u] ||
+          m_offsetSegment[segmentCounter + 1u] > finalOffset)
+      {
+        std::printf("Received invalid or non-monotonic Blob segment offsets.\n");
+        m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+        return false;
+      }
+    }
   }
 
   return blobHeaderValid;

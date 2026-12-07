@@ -2,6 +2,16 @@
 Changelog for package sick_safevisionary_base
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcomming
+------------------
+* Added parser checks to reject datagrams shorter than the header/trailer.
+* Added validation of blob length, segment table sizes and segment offsets before access.
+* Added length checks for individual segments and more thorough depth segment checks as 
+  pointed out by ciamsm1.
+* Update package metadata (maintainer and author information).
+* Contributors: Christian Eichmann, Thomas Trapp
+
+
 1.0.1 (2023-10-17)
 ------------------
 * Update top-level readme with build instructions (`#2 <https://github.com/SICKAG/sick_safevisionary_base/issues/2>`_)

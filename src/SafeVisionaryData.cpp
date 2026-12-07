@@ -25,6 +25,7 @@
 #include "sick_safevisionary_base/SafeVisionaryData.h"
 #include "sick_safevisionary_base/VisionaryEndian.h"
 #include <iostream>
+#include <limits>
 // TinyXML-2 XML DOM parser
 #include "sick_safevisionary_base/tinyxml2.h"
 
@@ -332,14 +333,26 @@ bool SafeVisionaryData::parseXML(const std::string& xmlString, uint32_t changeCo
 
 bool SafeVisionaryData::parseBinaryData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
-  const size_t numPixel          = m_cameraParams.width * m_cameraParams.height;
-  const size_t numBytesDistance  = numPixel * m_distanceByteDepth;
-  const size_t numBytesIntensity = numPixel * m_intensityByteDepth;
-  const size_t numBytesState     = numPixel * m_stateByteDepth;
+  constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(uint32_t) +
+                                   sizeof(uint8_t) + sizeof(uint16_t);
 
+  if (size < sizeof(uint32_t))
+  {
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_DEPTHMAP;
+    return false;
+  }
   // get length of data segment DepthMap
   const uint32_t length = readUnalignLittleEndian<uint32_t>(&*itBuf);
   itBuf += sizeof(uint32_t);
+
+  // length excludes the trailing length copy; subtract to avoid addition overflow.
+  if (length < 8u + MIN_DATA_SIZE || static_cast<size_t>(length) != size - sizeof(uint32_t))
+  {
+    std::printf(
+      "Malformed data, length in data segment depth map header does not match package size.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_DEPTHMAP;
+    return false;
+  }
 
   //-----------------------------------------------
   // Data ends with a CRC32 field and a copy of the length byte
@@ -351,15 +364,6 @@ bool SafeVisionaryData::parseBinaryData(std::vector<uint8_t>::iterator itBuf, si
   {
     std::printf("Malformed data, CRC32 checksum in data segment depth map does not match.\n");
     m_lastDataHandlerError = DataHandlerError::INVALID_CRC_SEGMENT_DEPTHMAP;
-    return false;
-  }
-
-  // length does not include the second length field, so add 4 bytes
-  if ((length + sizeof(uint32_t)) != size)
-  {
-    std::printf(
-      "Malformed data, length in data segment depth map header does not match package size.\n");
-    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_DEPTHMAP;
     return false;
   }
 
@@ -388,6 +392,28 @@ bool SafeVisionaryData::parseBinaryData(std::vector<uint8_t>::iterator itBuf, si
     m_lastDataHandlerError = DataHandlerError::INVALID_VERSION_SEGMENT_DEPTHMAP;
     return false;
   }
+
+  const size_t width = static_cast<size_t>(m_cameraParams.width);
+  const size_t height = static_cast<size_t>(m_cameraParams.height);
+  const size_t bytesPerPixel = static_cast<size_t>(m_distanceByteDepth) + m_intensityByteDepth +
+                               m_stateByteDepth;
+  const size_t mapDataSize = dataSize - MIN_DATA_SIZE;
+
+  // Bound the products before multiplying so malformed XML cannot overflow this check.
+  if (m_cameraParams.width < 0 || m_cameraParams.height < 0 ||
+      (height != 0u && width > std::numeric_limits<size_t>::max() / height) ||
+      (bytesPerPixel != 0u && width * height > mapDataSize / bytesPerPixel) ||
+      width * height * bytesPerPixel != mapDataSize)
+  {
+    std::printf("Malformed data, depth map payload size does not match the XML metadata.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_DEPTHMAP;
+    return false;
+  }
+
+  const size_t numPixel          = width * height;
+  const size_t numBytesDistance  = numPixel * m_distanceByteDepth;
+  const size_t numBytesIntensity = numPixel * m_intensityByteDepth;
+  const size_t numBytesState     = numPixel * m_stateByteDepth;
 
   // more frame information follows in this case: frame number, device status and flags
   m_frameNum = readUnalignLittleEndian<uint32_t>(&*itBuf);
@@ -553,9 +579,25 @@ bool SafeVisionaryData::parseDeviceStatusData(std::vector<uint8_t>::iterator itB
 
 bool SafeVisionaryData::parseLocalIOsData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(LOCALIOS_ELEMENT);
+
+  if (size < sizeof(uint32_t))
+  {
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOCALIOS;
+    return false;
+  }
+
   // get length of data segment Local I/Os
   const uint32_t length = readUnalignLittleEndian<uint32_t>(&*itBuf);
   itBuf += sizeof(uint32_t);
+
+  // length excludes the trailing length copy; subtract to avoid addition overflow.
+  if (length < 8u + MIN_DATA_SIZE || static_cast<size_t>(length) != size - sizeof(uint32_t))
+  {
+    std::printf("Malformed data, length of Device Status header does not match package size.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOCALIOS;
+    return false;
+  }
 
   //-----------------------------------------------
   // Data ends with a CRC32 field and a copy of the length byte
@@ -567,14 +609,6 @@ bool SafeVisionaryData::parseLocalIOsData(std::vector<uint8_t>::iterator itBuf, 
   {
     std::printf("Malformed data, CRC32 checksum of data segment Device Status does not match.\n");
     m_lastDataHandlerError = DataHandlerError::INVALID_CRC_SEGMENT_LOCALIOS;
-    return false;
-  }
-
-  // length does not include the second length field, so add 4 bytes
-  if ((length + sizeof(uint32_t)) != size)
-  {
-    std::printf("Malformed data, length of Device Status header does not match package size.\n");
-    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOCALIOS;
     return false;
   }
 
@@ -610,9 +644,26 @@ bool SafeVisionaryData::parseLocalIOsData(std::vector<uint8_t>::iterator itBuf, 
 //
 bool SafeVisionaryData::parseFieldInformationData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(FIELDINFORMATION_DATA);
+
+  if (size < sizeof(uint32_t))
+  {
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_FIELDINFORMATION;
+    return false;
+  }
+
   // get length of data segment FieldInformation
   const uint32_t length = readUnalignLittleEndian<uint32_t>(&*itBuf);
   itBuf += sizeof(uint32_t);
+
+  // length excludes the trailing length copy; subtract to avoid addition overflow.
+  if (length < 8u + MIN_DATA_SIZE || static_cast<size_t>(length) != size - sizeof(uint32_t))
+  {
+    std::printf(
+      "Malformed data, length of data segment Field Information does not match package size.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_FIELDINFORMATION;
+    return false;
+  }
 
   //-----------------------------------------------
   // Data ends with a CRC32 field and a copy of the length byte
@@ -625,15 +676,6 @@ bool SafeVisionaryData::parseFieldInformationData(std::vector<uint8_t>::iterator
     std::printf(
       "Malformed data, CRC32 checksum of data segment Field Information does not match.\n");
     m_lastDataHandlerError = DataHandlerError::INVALID_CRC_SEGMENT_FIELDINFORMATION;
-    return false;
-  }
-
-  // length does not include the second length field, so add 4 bytes
-  if ((length + sizeof(uint32_t)) != size)
-  {
-    std::printf(
-      "Malformed data, length of data segment Field Information does not match package size.\n");
-    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_FIELDINFORMATION;
     return false;
   }
 
@@ -671,10 +713,27 @@ bool SafeVisionaryData::parseFieldInformationData(std::vector<uint8_t>::iterator
 
 bool SafeVisionaryData::parseLogicSignalsData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(LOGICSIGNALS_DATA);
+
+  if (size < sizeof(uint32_t))
+  {
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOGICSIGNALS;
+    return false;
+  }
+
   // get length of data segment Logic Signals
   const uint32_t length = readUnalignLittleEndian<uint32_t>(&*itBuf);
 
   itBuf += sizeof(uint32_t);
+
+  // length excludes the trailing length copy; subtract to avoid addition overflow.
+  if (length < 8u + MIN_DATA_SIZE || static_cast<size_t>(length) != size - sizeof(uint32_t))
+  {
+    std::printf(
+      "Malformed data, length of data segment Logic Signals does not match package size.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOGICSIGNALS;
+    return false;
+  }
 
   //-----------------------------------------------
   // Data ends with a CRC32 field and a copy of the length byte
@@ -686,15 +745,6 @@ bool SafeVisionaryData::parseLogicSignalsData(std::vector<uint8_t>::iterator itB
   {
     std::printf("Malformed data, CRC32 checksum of data segment Logic Signals does not match.\n");
     m_lastDataHandlerError = DataHandlerError::INVALID_CRC_SEGMENT_LOGICSIGNALS;
-    return false;
-  }
-
-  // length does not include the second length field, so add 4 bytes
-  if ((length + sizeof(uint32_t)) != size)
-  {
-    std::printf(
-      "Malformed data, length of data segment Logic Signals does not match package size.\n");
-    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_LOGICSIGNALS;
     return false;
   }
 
@@ -731,10 +781,26 @@ bool SafeVisionaryData::parseLogicSignalsData(std::vector<uint8_t>::iterator itB
 
 bool SafeVisionaryData::parseIMUData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(IMU_ELEMENT);
+
+  if (size < sizeof(uint32_t))
+  {
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_IMU;
+    return false;
+  }
+
   // get length of data segment IMU
   const uint32_t length = readUnalignLittleEndian<uint32_t>(&*itBuf);
 
   itBuf += sizeof(uint32_t);
+
+  // length excludes the trailing length copy; subtract to avoid addition overflow.
+  if (length < 8u + MIN_DATA_SIZE || static_cast<size_t>(length) != size - sizeof(uint32_t))
+  {
+    std::printf("Malformed data, length of data segment IMU does not match package size.\n");
+    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_IMU;
+    return false;
+  }
 
   //-----------------------------------------------
   // Data ends with a CRC32 field and a copy of the length byte
@@ -746,14 +812,6 @@ bool SafeVisionaryData::parseIMUData(std::vector<uint8_t>::iterator itBuf, size_
   {
     std::printf("Malformed data, CRC32 checksum of data segment IMU does not match.\n");
     m_lastDataHandlerError = DataHandlerError::INVALID_CRC_SEGMENT_IMU;
-    return false;
-  }
-
-  // length does not include the second length field, so add 4 bytes
-  if ((length + sizeof(uint32_t)) != size)
-  {
-    std::printf("Malformed data, length of data segment IMU does not match package size.\n");
-    m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_IMU;
     return false;
   }
 
