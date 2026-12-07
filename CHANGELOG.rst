@@ -6,6 +6,8 @@ Forthcomming
 ------------------
 * Added parser checks to reject datagrams shorter than the header/trailer.
 * Added support for parsing blobs headers over multiple frames.
+* Fixed bug where a timeout after fragment 0 gets reported as invalid blob.
+* Included buffer size validation and safer buffer insertion/resizing.
 * Added validation of blob length, segment table sizes and segment offsets before access.
 * Added length checks for individual segments and more thorough depth segment checks as 
   pointed out by ciamsm1.

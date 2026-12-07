@@ -730,14 +730,15 @@ bool SafeVisionaryDataStream::getNextBlobUdp()
 
       UdpProtocolData udpProtocolData{};
       // receive next UDP fragment
-      if (getNextFragment(receiveBuffer))
+      if (!getNextFragment(receiveBuffer))
       {
-        // parse and check UDP data header
-        if (!parseUdpHeader(receiveBuffer, udpProtocolData))
-        {
-          // UDP protocol error, e.g. wrong version, unexpected length
-          break;
-        }
+        break;
+      }
+      // parse and check UDP data header
+      if (!parseUdpHeader(receiveBuffer, udpProtocolData))
+      {
+        // UDP protocol error, e.g. wrong version, unexpected length
+        break;
       }
 
       if (m_blobNumber != udpProtocolData.blobNumber)
@@ -762,11 +763,18 @@ bool SafeVisionaryDataStream::getNextBlobUdp()
         break;
       }
 
+      if (m_blobDataBuffer.size() + udpProtocolData.dataLength > BLOB_SIZE_MAX)
+      {
+        std::printf("Received Blob exceeds the supported maximum size.\n");
+        m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+        break;
+      }
+
+
       // append payload of new fragment to the Blob data
-      uint8_t* const blobDataBufferEnd = m_blobDataBuffer.data() + m_blobDataBuffer.size();
-      m_blobDataBuffer.resize(m_blobDataBuffer.size() + udpProtocolData.dataLength);
-      memcpy(
-        blobDataBufferEnd, &receiveBuffer[sizeof(UdpDataHeader)], udpProtocolData.dataLength);
+      const auto payloadBegin = receiveBuffer.begin() + sizeof(UdpDataHeader);
+      m_blobDataBuffer.insert(
+        m_blobDataBuffer.end(), payloadBegin, payloadBegin + udpProtocolData.dataLength);
 
       if (udpProtocolData.isLastFragment)
       {
