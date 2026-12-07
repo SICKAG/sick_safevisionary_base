@@ -5,6 +5,7 @@ Changelog for package sick_safevisionary_base
 Forthcomming
 ------------------
 * Added parser checks to reject datagrams shorter than the header/trailer.
+* Added support for parsing blobs headers over multiple frames.
 * Added validation of blob length, segment table sizes and segment offsets before access.
 * Added length checks for individual segments and more thorough depth segment checks as 
   pointed out by ciamsm1.

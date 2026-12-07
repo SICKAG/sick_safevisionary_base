@@ -721,65 +721,62 @@ bool SafeVisionaryDataStream::getNextBlobUdp()
 
   if (getBlobStartUdp(lastFragment))
   {
-    if (parseBlobHeaderUdp())
+    // in case the Blob data consists only of one fragment, nothing has to be done here, the
+    // following loop must not be entered
+    blobDataComplete = lastFragment;
+    while (!blobDataComplete)
     {
-      // in case the Blob data consists only of one fragment, nothing has to be done here, the
-      // following loop must not be entered
-      blobDataComplete = lastFragment;
-      while (!blobDataComplete)
+      expectedFragmentNumber++;
+
+      UdpProtocolData udpProtocolData{};
+      // receive next UDP fragment
+      if (getNextFragment(receiveBuffer))
       {
-        expectedFragmentNumber++;
-
-        UdpProtocolData udpProtocolData{};
-        // receive next UDP fragment
-        if (getNextFragment(receiveBuffer))
+        // parse and check UDP data header
+        if (!parseUdpHeader(receiveBuffer, udpProtocolData))
         {
-          // parse and check UDP data header
-          if (!parseUdpHeader(receiveBuffer, udpProtocolData))
-          {
-            // UDP protocol error, e.g. wrong version, unexpected length
-            break;
-          }
-        }
-
-        if (m_blobNumber != udpProtocolData.blobNumber)
-        {
-          //@todo Remove error message and start to receive a new Blob instead?
-          // a new Blob has started (and we missed the rest of the BLOB we were just reading)
-          std::printf("Unexpected Blob Number: expected value: %d, received value: %d\n",
-                      m_blobNumber,
-                      udpProtocolData.blobNumber);
-          m_lastDataStreamError = DataStreamError::INVALID_BLOB_NUMBER;
+          // UDP protocol error, e.g. wrong version, unexpected length
           break;
         }
+      }
 
-        if (expectedFragmentNumber != udpProtocolData.fragmentNumber)
-        {
-          //@todo Remove error message and start to receive a new Blob instead?
-          // expected frame number does not match, we probably lost one fragment
-          std::printf("Unexpected fragment number: expected value: %d, received value: %d\n",
-                      expectedFragmentNumber,
-                      udpProtocolData.fragmentNumber);
-          m_lastDataStreamError = DataStreamError::INVALID_UDP_FRAGMENT_NUMBER;
-          break;
-        }
+      if (m_blobNumber != udpProtocolData.blobNumber)
+      {
+        //@todo Remove error message and start to receive a new Blob instead?
+        // a new Blob has started (and we missed the rest of the BLOB we were just reading)
+        std::printf("Unexpected Blob Number: expected value: %d, received value: %d\n",
+                    m_blobNumber,
+                    udpProtocolData.blobNumber);
+        m_lastDataStreamError = DataStreamError::INVALID_BLOB_NUMBER;
+        break;
+      }
 
-        // append payload of new fragment to the Blob data
-        uint8_t* const blobDataBufferEnd = m_blobDataBuffer.data() + m_blobDataBuffer.size();
-        m_blobDataBuffer.resize(m_blobDataBuffer.size() + udpProtocolData.dataLength);
-        memcpy(
-          blobDataBufferEnd, &receiveBuffer[sizeof(UdpDataHeader)], udpProtocolData.dataLength);
+      if (expectedFragmentNumber != udpProtocolData.fragmentNumber)
+      {
+        //@todo Remove error message and start to receive a new Blob instead?
+        // expected frame number does not match, we probably lost one fragment
+        std::printf("Unexpected fragment number: expected value: %d, received value: %d\n",
+                    expectedFragmentNumber,
+                    udpProtocolData.fragmentNumber);
+        m_lastDataStreamError = DataStreamError::INVALID_UDP_FRAGMENT_NUMBER;
+        break;
+      }
 
-        if (udpProtocolData.isLastFragment)
-        {
-          blobDataComplete = true;
-        }
+      // append payload of new fragment to the Blob data
+      uint8_t* const blobDataBufferEnd = m_blobDataBuffer.data() + m_blobDataBuffer.size();
+      m_blobDataBuffer.resize(m_blobDataBuffer.size() + udpProtocolData.dataLength);
+      memcpy(
+        blobDataBufferEnd, &receiveBuffer[sizeof(UdpDataHeader)], udpProtocolData.dataLength);
+
+      if (udpProtocolData.isLastFragment)
+      {
+        blobDataComplete = true;
       }
     }
   }
 
   bool result{false};
-  if (blobDataComplete)
+  if (blobDataComplete && parseBlobHeaderUdp())
   {
     result = parseBlobData();
     if (result)
