@@ -20,6 +20,7 @@ Forthcomming
 * Install license texts for the package and its bundled code, and reference
   them in the format 3 package manifest.
 * Update package metadata (maintainer and author information).
+* Added a firmware compatibility disclaimer to the README.
 * Contributors: Christian Eichmann, Thomas Trapp
 
 
