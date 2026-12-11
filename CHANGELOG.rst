@@ -15,6 +15,10 @@ Forthcomming
   decoding binary segments.
 * Reject depth map payloads whose byte count disagrees with the XML metadata.
   Thanks to ciamsm1 for reporting the segment validation issues.
+* Raise the minimum CMake version to 3.10 and align the installed CMake package
+  version with the package manifest (1.0.2).
+* Install license texts for the package and its bundled code, and reference
+  them in the format 3 package manifest.
 * Update package metadata (maintainer and author information).
 * Contributors: Christian Eichmann, Thomas Trapp
 
