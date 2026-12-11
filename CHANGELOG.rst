@@ -2,7 +2,7 @@
 Changelog for package sick_safevisionary_base
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcomming
+1.0.2 (2026-12-11)
 ------------------
 * Added parser checks to reject datagrams shorter than the header/trailer.
 * Added support for parsing blobs headers over multiple frames.
