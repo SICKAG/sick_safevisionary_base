@@ -55,7 +55,7 @@ constexpr std::uint16_t VERSION_SEGMENT_LOGICSIGNALS = 0x0001u;
 /// Version number of the Blob segment IMU
 constexpr std::uint16_t VERSION_SEGMENT_IMU = 0x0001u;
 
-/// Flag whether the unfiltered or filtered distance map is received */
+/// Flag whether the unfiltered or filtered distance map is received
 constexpr std::uint16_t DISTANCE_MAP_FILTERED_FLAG = 1u << 0;
 
 /** Flag whether the intrusion data is valid in the pixel state map */
@@ -336,9 +336,13 @@ bool SafeVisionaryData::parseXML(const std::string& xmlString, uint32_t changeCo
 
 bool SafeVisionaryData::parseBinaryData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // DepthImage payload - timestamp (unint64) | version (unint16) | frame number (unint32) |
+  // device statue (uint8) | flags (uint16)
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(uint32_t) +
                                    sizeof(uint8_t) + sizeof(uint16_t);
 
+  // Checking length of the DepthMap payload,
+  // fixed as the first four bytes so everything smaller is rejected
   if (size < sizeof(uint32_t))
   {
     m_lastDataHandlerError = DataHandlerError::INVALID_LENGTH_SEGMENT_DEPTHMAP;
@@ -466,6 +470,8 @@ bool SafeVisionaryData::parseBinaryData(std::vector<uint8_t>::iterator itBuf, si
 
 bool SafeVisionaryData::parseRoiData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // Size of the ROI payload - timestamp (uint64) | version (unint16) |
+  // m_roiData (typically 5 ROI_ELEMENTS, but theoretically reconfigurable)
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(m_roiData);
 
   if (size < sizeof(uint32_t))
@@ -598,6 +604,7 @@ bool SafeVisionaryData::parseDeviceStatusData(std::vector<uint8_t>::iterator itB
 
 bool SafeVisionaryData::parseLocalIOsData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // Size of LocalIOs data - timestamp (uint64) | version (unint16) | LOCALIOS_ELEMENT
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(LOCALIOS_ELEMENT);
 
   if (size < sizeof(uint32_t))
@@ -663,6 +670,7 @@ bool SafeVisionaryData::parseLocalIOsData(std::vector<uint8_t>::iterator itBuf, 
 //
 bool SafeVisionaryData::parseFieldInformationData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // Size of FiledInformation data - timestamp (uint64) | version (unint16) | FIELDINFORMATION_DATA
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(FIELDINFORMATION_DATA);
 
   if (size < sizeof(uint32_t))
@@ -732,6 +740,7 @@ bool SafeVisionaryData::parseFieldInformationData(std::vector<uint8_t>::iterator
 
 bool SafeVisionaryData::parseLogicSignalsData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // Size of LogicSignals data - timestamp (uint64) | version (unint16) | LOGICSIGNALS_DATA
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(LOGICSIGNALS_DATA);
 
   if (size < sizeof(uint32_t))
@@ -800,6 +809,7 @@ bool SafeVisionaryData::parseLogicSignalsData(std::vector<uint8_t>::iterator itB
 
 bool SafeVisionaryData::parseIMUData(std::vector<uint8_t>::iterator itBuf, size_t size)
 {
+  // Size of IMU data - timestamp (uint64) | version (unint16) | IMU_ELEMENT
   constexpr size_t MIN_DATA_SIZE = sizeof(uint64_t) + sizeof(uint16_t) + sizeof(IMU_ELEMENT);
 
   if (size < sizeof(uint32_t))
