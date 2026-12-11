@@ -584,15 +584,35 @@ bool SafeVisionaryDataStream::parseBlobData()
 {
   uint32_t currentSegment{0};
 
-  // First segment always contains the XML Metadata
-  // Blob data begins after packet type, so subtract length of blobId and numberOfSegments
-  uint32_t beginOfBlobData = sizeof(BlobDataHeader) - 2 * sizeof(uint16_t);
-  std::string xmlSegment(&m_blobDataBuffer[beginOfBlobData + m_offsetSegment[currentSegment]],
-                         &m_blobDataBuffer[beginOfBlobData + m_offsetSegment[currentSegment + 1]]);
+  // The XML segment needs a change counter and valid start and end offsets.
+  constexpr size_t beginOfBlobData = sizeof(BlobDataHeader) - 2u * sizeof(uint16_t);
+  if (m_changeCounter.empty() || m_offsetSegment.size() != m_changeCounter.size() + 1u ||
+      m_blobDataBuffer.size() < beginOfBlobData || m_offsetSegment[0] > m_offsetSegment[1] ||
+      m_offsetSegment[1] > m_blobDataBuffer.size() - beginOfBlobData)
+  {
+    std::printf("Received invalid Blob segment table.\n");
+    m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+    return false;
+  }
+
+  const std::string xmlSegment(m_blobDataBuffer.data() + beginOfBlobData + m_offsetSegment[0],
+                               m_blobDataBuffer.data() + beginOfBlobData + m_offsetSegment[1]);
 
   if (m_dataHandler->parseXML(xmlSegment, m_changeCounter[currentSegment]))
   {
-    auto dataSetsActive = m_dataHandler->getDataSetsActive();
+    const auto dataSetsActive = m_dataHandler->getDataSetsActive();
+    const size_t expectedSegmentCount =
+      1u + dataSetsActive.hasDataSetDepthMap + dataSetsActive.hasDataSetDeviceStatus +
+      dataSetsActive.hasDataSetROI + dataSetsActive.hasDataSetLocalIOs +
+      dataSetsActive.hasDataSetFieldInfo + dataSetsActive.hasDataSetLogicSignals +
+      dataSetsActive.hasDataSetIMU;
+    if (m_changeCounter.size() != expectedSegmentCount)
+    {
+      std::printf("Blob segment count does not match the datasets described by XML.\n");
+      m_lastDataStreamError = DataStreamError::INVALID_BLOB_HEADER;
+      return false;
+    }
+
     if (dataSetsActive.hasDataSetDepthMap)
     {
       currentSegment++;
@@ -703,10 +723,8 @@ bool SafeVisionaryDataStream::parseBlobData()
     m_lastDataStreamError = DataStreamError::PARSE_XML_ERROR;
     return false;
   }
-  // in case data segment "Depthmap" is not available use the changed counter of segment 1 as frame
-  // number the changed counter is incremented each Blob and is identical to the frame number
-  // segment 1 is always available, so use the changed counter of this segment
-  m_dataHandler->clearData(m_changeCounter[1]);
+  // Use the first binary segment's counter when available, or the XML counter for XML-only Blobs.
+  m_dataHandler->clearData(m_changeCounter[m_changeCounter.size() > 1u ? 1u : 0u]);
   return true;
 }
 

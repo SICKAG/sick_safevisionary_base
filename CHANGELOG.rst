@@ -9,8 +9,12 @@ Forthcomming
 * Fixed bug where a timeout after fragment 0 gets reported as invalid blob.
 * Included buffer size validation and safer buffer insertion/resizing.
 * Added validation of blob length, segment table sizes and segment offsets before access.
-* Added length checks for individual segments and more thorough depth segment checks as 
-  pointed out by ciamsm1.
+* Validate segment lengths before reading the CRC in the depth map, Device
+  Status, ROI, Local I/Os, Field Information, Logic Signals, and IMU parsers.
+* Reject Blobs whose segment count disagrees with the XML metadata before
+  decoding binary segments.
+* Reject depth map payloads whose byte count disagrees with the XML metadata.
+  Thanks to ciamsm1 for reporting the segment validation issues.
 * Update package metadata (maintainer and author information).
 * Contributors: Christian Eichmann, Thomas Trapp
 
